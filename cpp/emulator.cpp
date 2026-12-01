@@ -4,6 +4,8 @@
 #include <iostream>
 #include <algorithm>
 #include <bitset>
+#include <stdexcept>
+#include <string>
 using namespace std;
 
 //basics
@@ -39,6 +41,11 @@ using namespace std;
 * - Lots of edge cases to exhaust :(
 */
 
+/**
+ * data memory - stores [MEMORY_DEPTH] values
+ */
+vector<uint32_t> data_memory(MEMORY_DEPTH);
+
 struct WaveState {
     uint32_t sgpr[REG_SIZE];//x0 should be hardwired
     uint32_t exec;
@@ -47,11 +54,6 @@ struct WaveState {
     //vgpr's
     //bool done;
 };
-
-/**
- * data memory - stores [MEMORY_DEPTH] values
- */
-uint32_t data_memory[MEMORY_DEPTH] = {};
 
 struct DecodeInstruction {
     uint32_t instruction;
@@ -64,6 +66,7 @@ struct DecodeInstruction {
     uint8_t rs2;    //5 bits
     //immediate?
 };
+
 /**
  * takes in instruction, outputs the corresponding immediate
  * and also a flag for what instruction type it was.
@@ -82,7 +85,7 @@ struct ImmediateGenerator {
 };
 
 DecodeInstruction decode (uint32_t instr) {
-    DecodeInstruction d{};
+    DecodeInstruction d = {};
     d.instruction = instr;
     d.opcode = instr & 0x7F;
     d.rd = (instr >> 7) & 0x1F;
@@ -154,7 +157,7 @@ uint32_t scalar_reg_read(uint8_t idx, uint32_t scalar_registers[REG_SIZE]) {
     } else if (idx > 0 && idx <= REG_SIZE-1) {
         return scalar_registers[idx]; //VCC included
     }
-    //throw an error
+    throw out_of_range("scalar_reg_read: index out of bounds for index " + to_string(idx));
 }
 
 /**
@@ -210,9 +213,11 @@ int32_t choose_immediate (uint32_t instruction_type, int32_t r, int32_t i , int3
     
         case Y3_INSTRUCTION :
             return y3;
+        /*default:
+            throw out_of_range("choose_immediate: an error has occurred");*/
     }
-    //throw an error
 }
+    
 
 
 void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
@@ -417,35 +422,43 @@ int main() {
     //addi x2, x0, -3, 
     //sub x3, x1, x2
     vector<uint32_t> instruction_memory = {0x00500093, 0xFFD00113, 0x402081B3};
-
-    
     WaveState w = wavestate();
-    uint32_t pc_idx;
-
-
-
-
-
+    uint32_t pc_idx = 0;
     while (pc_idx != instruction_memory.size()) {
+        
         ImmediateGenerator imm = immediate(instruction_memory[pc_idx]);
+
         DecodeInstruction d = decode(instruction_memory[pc_idx]);
 
         int32_t immediate_chosen = choose_immediate(d.opcode, imm.r_type, imm.i_type, imm.s_type, imm.u_type, 
-                                                    imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
+                                                   imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
 
-        evaluate_instruction(d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, immediate_chosen, w.sgpr, w.scc);
+        evaluate_instruction(d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, imm.i_type, w.sgpr, w.scc);
         dump("intermediate", instruction_memory[pc_idx], w.pc, d.rd, 600, 600, w.sgpr);
         w.pc += 4;
         pc_idx = w.pc/4;
     }
-    //print the final wavestate out at the end.
+
+    /*CODE FOR TESTING INDIVIDUAL INSTRUCTIONS (COMMENT OUT AS NEEDED) */
+    /*addi x1 x2 3, 0x00310093
+    uint32_t test_instr = 0x00310093;
+    ImmediateGenerator imm = immediate(test_instr);
+    cout << "Generated immediates: " << "r: " << imm.r_type << ", i: " << imm.i_type << ", s: " << imm.s_type <<
+    ", u: " << imm.u_type << ", j: " << imm.j_type <<  ", y0: " << imm.y0_type << ", y1: " << imm.y1_type << ", y2: " << imm.y2_type 
+    << ", y3: " << imm.y3_type << endl;
+    DecodeInstruction d = decode(test_instr);
+    cout << "Decoded Instruction: " << "opcode: " << bitset<7>(d.opcode) << ", rs1: " << bitset<5>(d.rs1) << ", rs2: " << bitset<5>(d.rs2) << ", rd: " << bitset<5>(d.rd) <<  
+    ", funct3: " << bitset<3>(d.funct3) << ", funct7: " << bitset<7>(d.funct7) << endl;
+    int32_t immediate_chosen = choose_immediate(d.opcode, imm.r_type, imm.i_type, imm.s_type, imm.u_type, 
+                                                imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
+    cout << "immediate: " << immediate_chosen << endl;
+    evaluate_instruction(d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, imm.i_type, w.sgpr, w.scc);
+    dump("intermediate", test_instr, w.pc, d.rd, w.scc, 600, w.sgpr);
+    */
 
 
 
-
-
+    //print the final wavestate out at the end
     //perform constrained testing for edge cases, then return to the rtl to compare each against one another. Figure out how to make the two play nice as well
-
-
     return 0;
 }
