@@ -25,6 +25,9 @@ using namespace std;
 #define Y3_INSTRUCTION         0b1111000
 #define REG_SIZE 32
 #define MEMORY_DEPTH 64
+#define VCC_REGISTER 31
+
+//SCC_write
 
 /**
 * Notes: 
@@ -39,6 +42,7 @@ using namespace std;
 * - Q16.16 for EVERYTHING???
 * - Double check the last instruction for the while loop that its executed
 * - Lots of edge cases to exhaust :(
+* - Exclude x31 from the assembler and make it vcc only. So x31 being typed in throws an error
 */
 
 /**
@@ -68,8 +72,7 @@ struct DecodeInstruction {
 };
 
 /**
- * takes in instruction, outputs the corresponding immediate
- * and also a flag for what instruction type it was.
+ * takes in instruction and outputs the corresponding immediate
  */
 struct ImmediateGenerator {
     uint32_t instruction;
@@ -213,45 +216,45 @@ int32_t choose_immediate (uint32_t instruction_type, int32_t r, int32_t i , int3
     
         case Y3_INSTRUCTION :
             return y3;
-        /*default:
-            throw out_of_range("choose_immediate: an error has occurred");*/
+        default:
+            throw out_of_range("choose_immediate: an error has occurred");
     }
 }
     
 
 
-void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
-                          uint8_t r1, uint8_t r2, uint8_t d /*rd*/,
-                          int32_t imm /*sign extended I-type immediate*/,
-                          uint32_t scalar_registers[REG_SIZE], uint32_t scc) {
+void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t funct7,
+                          uint8_t rs1, uint8_t rs2, uint8_t rd, int32_t imm /*sign-extended */,
+                          uint32_t scalar_registers[REG_SIZE], uint32_t scc, uint32_t exec) {
     uint32_t data_temp;
-    uint32_t a = scalar_registers[r1];
-    uint32_t b = scalar_registers[r2];
+    uint32_t a =   scalar_registers[rs1];
+    uint32_t b =   scalar_registers[rs2];
+    uint32_t vcc = scalar_registers[VCC_REGISTER]; //x31 tbh
 
     switch (opcode) {
         case ARITHMETIC_INSTRUCTION:
-            switch (f3) {
+            switch (funct3) {
                 case 0b000: //add/sub
-                    switch (f7) {
+                    switch (funct7) {
                         case 0b0000000: //add
                             data_temp = a + b;
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                         case 0b0100000: //sub
                             data_temp = a - b;
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                     }
                     break;
 
                 case 0b001: //sll
                     data_temp = a << (b & 0x1F);
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b010: //mul
                     data_temp = a * b;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b011: //mulq
@@ -259,75 +262,75 @@ void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
 
                 case 0b100: //xor
                     data_temp = a ^ b;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b101: //srl/sra
-                    switch (f7) {
+                    switch (funct7) {
                         case 0b0000000: //srl
                             data_temp = a >> (b & 0x1F);
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                         case 0b0100000: //sra
                             data_temp = (uint32_t)((int32_t)a >> (b & 0x1F));
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                     }
                     break;
 
                 case 0b110: //or
                     data_temp = a | b;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b111: //and
                     data_temp = a & b;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
             }
             break;
 
         case IMMEDIATE_INSTRUCTION: //the added uint32_t typecasting is for explicitness.
-            switch (f3) {
+            switch (funct3) {
                 case 0b000: //addi
                     data_temp = a + (uint32_t)imm;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b010: //muli
                     data_temp = a * (uint32_t)imm;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b100: //xori
                     data_temp = a ^ (uint32_t)imm;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b110: //ori
                     data_temp = a | (uint32_t)imm;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b111: //andi
                     data_temp = a & (uint32_t)imm;
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b001: //slli
                     data_temp = a << (imm & 0x1F);
-                    scalar_reg_write(d, data_temp, scalar_registers);
+                    scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
                 case 0b101: //srli, srai
-                    switch (f7) {
+                    switch (funct7) {
                         case 0b0000000: //srli
                             data_temp = a >> (imm & 0x1F);
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                         case 0b0100000: //srai
                             data_temp = (uint32_t)((int32_t)a >> (imm & 0x1F));
-                            scalar_reg_write(d, data_temp, scalar_registers);
+                            scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                     }
                     break;
@@ -337,7 +340,7 @@ void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
 
             //fetch the value at rs1 + imm[11:0] in data meomory, then write it to rd
             
-            scalar_reg_write(d, data_memory[r1 + imm], scalar_registers);
+            scalar_reg_write(rd, data_memory[rs1 + imm], scalar_registers);
             break;
 
         case STORE_INSTRUCTION: //sw rs2 rs1(imm), where rs1 + imm is address in data mem
@@ -358,7 +361,7 @@ void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
             //AUIPC
             break;
         case Y0_INSTRUCTION:
-            switch (f3) {
+            switch (funct3) {
                 case 0b000: //cmp_eq (signed) 
                     data_temp = ((int32_t)a == (int32_t)b) ? 1 : 0;
                     scc = data_temp;
@@ -379,14 +382,78 @@ void evaluate_instruction(uint32_t opcode, uint8_t f3, uint8_t f7,
                     data_temp = (a >= b) ? 1 : 0;
                     scc = data_temp;
                 break;
-
             }
             break;
         case Y1_INSTRUCTION:
+            switch (funct7) {
+                case 0b0000000 : //cbranch_sccz
+                    if (scc == 0) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }
+                    break;
+                case 0b0000001 : //cbranch_sccnz
+                    if (scc == 1) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }
+                    break;
+                case 0b0000010 : //cbranch_vccz
+                    if (vcc == 0x00000000) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }
+                    break;
+                case 0b0000011 : //cbranch_vccnz
+                    if (vcc != 0x00000000) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }
+                    break;
+                case 0b0000100 : //cbranch_execz
+                    if (exec == 0x00000000) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }   
+                    break;
+                case 0b0000101 : //cbranch_execnz
+                    if (exec != 0x00000000) {
+                        data_temp = pc + (imm * 2);
+                        pc += data_temp;
+                    }
+                    break;
+                case 0b0000110 : //barrier
+
+                    break;
+                case 0b0000111 : //waitcnt
+
+                    break;
+                case 0b0001000 : //waitcnt
+                 
+                    break;
+                
+            }
+            
             break;
         case Y2_INSTRUCTION:
+            switch (funct3) {
+                case 0b000 : //cmov
+
+                    break;
+                case 0b010 : //cbranch_i_fork
+                
+                    break;
+            }
             break;
         case Y3_INSTRUCTION:
+            switch (funct3) {
+                case 0b000 : //cbranch_join
+
+                    break;
+                case 0b010 : //abs
+                
+                    break;
+            }
             break;
     }
 }
@@ -418,9 +485,7 @@ void dump(string dump_type, uint32_t instr, uint32_t PC, uint8_t rd, uint32_t SC
 int main() {
     //0x00000013 is NOP (addi x0 x0 0) so that way nothing happens;
     //vector<uint32_t> instruction_memory(MEMORY_DEPTH, 0x00000013);
-    //addi x1, x0, 5, 
-    //addi x2, x0, -3, 
-    //sub x3, x1, x2
+
     vector<uint32_t> instruction_memory = {0x00500093, 0xFFD00113, 0x402081B3};
     WaveState w = wavestate();
     uint32_t pc_idx = 0;
@@ -433,7 +498,7 @@ int main() {
         int32_t immediate_chosen = choose_immediate(d.opcode, imm.r_type, imm.i_type, imm.s_type, imm.u_type, 
                                                    imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
 
-        evaluate_instruction(d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, imm.i_type, w.sgpr, w.scc);
+        evaluate_instruction(w.pc, d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, immediate_chosen, w.sgpr, w.scc, w.exec);
         dump("intermediate", instruction_memory[pc_idx], w.pc, d.rd, 600, 600, w.sgpr);
         w.pc += 4;
         pc_idx = w.pc/4;
@@ -456,9 +521,18 @@ int main() {
     dump("intermediate", test_instr, w.pc, d.rd, w.scc, 600, w.sgpr);
     */
 
-
-
     //print the final wavestate out at the end
     //perform constrained testing for edge cases, then return to the rtl to compare each against one another. Figure out how to make the two play nice as well
+    
+    /*
+    
+    */
+
+
+
+
+
+
+
     return 0;
 }
