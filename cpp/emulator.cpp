@@ -27,6 +27,28 @@ using namespace std;
 #define MEMORY_DEPTH 64
 #define VCC_REGISTER 31
 
+static int failures = 0;
+
+/**
+ * Macro defined to compare actual and expected values
+ * for verification purposes. Keep in mind actual and expected are returned as unsigned
+ * 
+ * The dashes are needed after everythign to prevent error.
+ * Macro syntax stuff I just learned about. Cool.
+ */
+#define CHECK(actual, expected) \
+    do {                        \
+        auto a_ = (actual);     \
+        auto e_ = (expected);   \
+        if (a_ != e_) {         \
+            printf("FAIL: %s line %s, %s = 0x%08X, expected  0x%08X\n",                \
+                   __FILE__, __LINE__, #actual, (uint32_t)actual, (uint32_t)expected); \
+            failures++;         \
+        }                       \
+    } while (0)
+
+//failures++;
+
 //SCC_write
 
 /**
@@ -71,7 +93,7 @@ struct DecodeInstruction {
     //immediate?
 };
 
-/**
+/**`
  * takes in instruction and outputs the corresponding immediate
  */
 struct ImmediateGenerator {
@@ -482,57 +504,46 @@ void dump(string dump_type, uint32_t instr, uint32_t PC, uint8_t rd, uint32_t SC
 }
 
 
-int main() {
-    //0x00000013 is NOP (addi x0 x0 0) so that way nothing happens;
-    //vector<uint32_t> instruction_memory(MEMORY_DEPTH, 0x00000013);
+/**
+ * Establishes an instance of the WaveState struct (spgr, exec, pc, scc),
+ * then tries to see if we can overwrite x0, which should be hardwired to zero.
+ * Passes if we write a nonzero value to x0 and x0 still equals zero anyway
+ */
+void test_x0_ignores_writes() {
+    WaveState w = wavestate();
+    scalar_reg_write(0, 0xDEADBEEF, w.sgpr); 
+    CHECK(scalar_reg_read(0, w.sgpr), (uint32_t)0);
+}
+/**
+ * PURELY AI-GENERATED TEST
+ */
+void test_x0_does_not_disturb_others() {
+    WaveState w = wavestate();
+    scalar_reg_write(1, 7, w.sgpr);
+    scalar_reg_write(0, 0xDEADBEEF, w.sgpr);
+    CHECK(scalar_reg_read(1, w.sgpr), 7u);     // x1 unaffected
+}
 
+
+int main() {
+    test_x0_ignores_writes();
+    test_x0_does_not_disturb_others();
+    printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
+    /*0x00000013 is NOP (addi x0 x0 0) so that way nothing happens;
+    vector<uint32_t> instruction_memory(MEMORY_DEPTH, 0x00000013);
     vector<uint32_t> instruction_memory = {0x00500093, 0xFFD00113, 0x402081B3};
     WaveState w = wavestate();
     uint32_t pc_idx = 0;
     while (pc_idx != instruction_memory.size()) {
-        
         ImmediateGenerator imm = immediate(instruction_memory[pc_idx]);
-
         DecodeInstruction d = decode(instruction_memory[pc_idx]);
-
         int32_t immediate_chosen = choose_immediate(d.opcode, imm.r_type, imm.i_type, imm.s_type, imm.u_type, 
                                                    imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
-
         evaluate_instruction(w.pc, d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, immediate_chosen, w.sgpr, w.scc, w.exec);
         dump("intermediate", instruction_memory[pc_idx], w.pc, d.rd, 600, 600, w.sgpr);
         w.pc += 4;
         pc_idx = w.pc/4;
-    }
-
-    /*CODE FOR TESTING INDIVIDUAL INSTRUCTIONS (COMMENT OUT AS NEEDED) */
-    /*addi x1 x2 3, 0x00310093
-    uint32_t test_instr = 0x00310093;
-    ImmediateGenerator imm = immediate(test_instr);
-    cout << "Generated immediates: " << "r: " << imm.r_type << ", i: " << imm.i_type << ", s: " << imm.s_type <<
-    ", u: " << imm.u_type << ", j: " << imm.j_type <<  ", y0: " << imm.y0_type << ", y1: " << imm.y1_type << ", y2: " << imm.y2_type 
-    << ", y3: " << imm.y3_type << endl;
-    DecodeInstruction d = decode(test_instr);
-    cout << "Decoded Instruction: " << "opcode: " << bitset<7>(d.opcode) << ", rs1: " << bitset<5>(d.rs1) << ", rs2: " << bitset<5>(d.rs2) << ", rd: " << bitset<5>(d.rd) <<  
-    ", funct3: " << bitset<3>(d.funct3) << ", funct7: " << bitset<7>(d.funct7) << endl;
-    int32_t immediate_chosen = choose_immediate(d.opcode, imm.r_type, imm.i_type, imm.s_type, imm.u_type, 
-                                                imm.j_type, imm.y0_type, imm.y1_type, imm.y2_type, imm.y3_type);
-    cout << "immediate: " << immediate_chosen << endl;
-    evaluate_instruction(d.opcode, d.funct3, d.funct7, d.rs1, d.rs2, d.rd, imm.i_type, w.sgpr, w.scc);
-    dump("intermediate", test_instr, w.pc, d.rd, w.scc, 600, w.sgpr);
-    */
-
-    //print the final wavestate out at the end
-    //perform constrained testing for edge cases, then return to the rtl to compare each against one another. Figure out how to make the two play nice as well
+    }*/
     
-    /*
-    
-    */
-
-
-
-
-
-
-
     return 0;
 }
