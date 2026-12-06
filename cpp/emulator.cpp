@@ -2,8 +2,6 @@
 #include <cstdio>
 #include <vector>
 #include <iostream>
-#include <algorithm>
-#include <bitset>
 #include <stdexcept>
 #include <string>
 using namespace std;
@@ -23,7 +21,7 @@ using namespace std;
 #define Y1_INSTRUCTION         0b1111110
 #define Y2_INSTRUCTION         0b1111100
 #define Y3_INSTRUCTION         0b1111000
-#define REG_SIZE 32
+#define REG_SIZE     32
 #define MEMORY_DEPTH 64
 #define VCC_REGISTER 31
 
@@ -46,10 +44,6 @@ static int failures = 0;
             failures++;         \
         }                       \
     } while (0)
-
-//failures++;
-
-//SCC_write
 
 /**
 * Notes: 
