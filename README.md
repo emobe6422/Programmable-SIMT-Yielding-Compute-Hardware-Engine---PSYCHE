@@ -14,3 +14,5 @@ https://docs.google.com/document/d/18SE2LMBSRBfYAjMrl6ifSK7LZMf0lSKwwFyZZTDHly8/
 
 Link to check out the ISA's instruction (70% RISC based, 30% AMD based):
 https://docs.google.com/document/d/1B7M0C_R3KBA8vSXxU88JsNecfSQaQFuy6l8b3Vo932w/edit?usp=sharing
+
+Current run command: g++ -std=c++17 emulation\emulator.cpp verification\unit_tests.cpp -o unit_tests.exe; .\unit_tests.exe
