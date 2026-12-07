@@ -1,0 +1,106 @@
+Scalar Instructions
+R-Type instructions:
+S_ADD
+S_SUB
+S_SLL
+S_MUL (read up on how it affects Q16.16. Need to produce a 64 bit #)
+S_MULQ
+S_XOR
+S_SRL
+S_SRA
+S_OR
+S_AND
+I-Type instructions:
+S_ADDI
+S_MULI  (read up on how it affects Q16.16. Need to produce a 64 bit #).
+S_XORI
+S_ORI
+S_ANDI
+S_MULQI DNE
+S_SLLI
+S_SRLI
+S_SRAI
+Different Opcode, same type:
+S_LW (name change?)
+S_JALR
+S-Type instructions:
+S_SW (name change?)
+U-Type instructions:
+S_LUI
+S_AUIPC
+J-Type instructions:
+S_JAL 
+
+Y0-Type instructions:
+Special Ones: RS1, RS2,  No IMM field needed. They following the formatting of S-Type instructions
+S_CMP_EQ
+S_CMP_LT
+S_CMP_GE
+S_CMP_LTU 
+S_CMP_GEU
+Y1-types (IMM16 based on SOPP): 
+S_NOP:   DNE: use addi x0, x0, 0  instead -> should be a name to the assembler
+S_BRANCH:   PC = PC + signext(SIMM16 * 4) + 4 : DNE: Worse version of JAL
+Funct7: 0000000
+S_CBRANCH_SCCZ :    if (SCC == 0) then PC = PC + signext(SIMM16) * 2 ; else nop. 
+Funct7: 0000000
+S_CBRANCH_SCCNZ:    if (SCC == 1) then PC = PC + signext(SIMM16) * 2 ; else nop. 
+Funct7: 0000001
+S_CBRANCH_VCCZ:    if (VCC ==  ‘0) then PC = PC + signext(SIMM16) * 2 ; else nop. 
+Funct7: 0000010
+S_CBRANCH_VCCNZ:    if (VCC  != ‘0) then PC = PC + signext(SIMM16)* 2 ; else nop. 
+Funct7: 0000011
+S_CBRANCH_EXECZ:    if (EXEC ==  ‘0) then PC = PC + signext(SIMM16)* 2 ; else nop. 
+Funct7: 0000100
+S_CBRANCH_EXECNZ:    if (EXEC != ‘0) then PC = PC + signext(SIMM16) * 2 ; else nop. 
+Funct7: 0000101
+S_BARRIER:   Sync waves within a workgroup (later)
+Funct7: 0000110
+S_WAIT_CNT (later. May need to be broken into multiple other instructions for the other counters that exist) 
+Funct7: 0000111
+S_ENDPGM:   End of program; terminate wavefront (later)
+Funct7: 0001000
+Y2-types: (RD, IMM16 based on SOPK)
+S_CBRANCH_I_FORK
+S_CMOV
+Y3-types: (RS1, RD based on SOP1)
+S_CBRANCH_JOIN
+S_ABS
+Vector Instructions
+Maybes:
+V_CNDMASK
+V_MACQ
+V_MIN
+V_MAX
+V_NEG/NOT
+Immediates???
+V_LANE_ID(get thread ID)
+V_READLANE, WRITELANE
+Yes’s
+V_CMP_EQ
+V_CMP_LT
+V_CMP_GE
+V_CMP_LTU 
+V_CMP_GEU
+V_ADD
+V_SUB
+V_AND
+V_OR
+V_XOR
+V_ADD
+V_SUB
+V_MUL 
+V_MULQ
+V_MAC (mnemonic for two instructions) or
+V_MAD (mnemonic for two instructions) or
+V_FMA
+V_NOP (mnemonic likely)
+Shifting???
+Transcendentals???
+V_LW
+V_SW
+V_MOV
+
+Unique Instructions (2)
+BUFFER_STORE_DWORD (vector store)
+BUFFER_LOAD_DWORD  (vector load)
