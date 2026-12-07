@@ -173,56 +173,56 @@ void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t 
     switch (opcode) {
         case ARITHMETIC_INSTRUCTION:
             switch (funct3) {
-                case 0b000: //add/sub
+                case 0b000: //s_add/sub
                     switch (funct7) {
-                        case 0b0000000: //add
+                        case 0b0000000: //s_add
                             data_temp = a + b;
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
-                        case 0b0100000: //sub
+                        case 0b0100000: //s_sub
                             data_temp = a - b;
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                     }
                     break;
 
-                case 0b001: //sll
+                case 0b001: //s_sll
                     data_temp = a << (b & 0x1F);
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b010: //mul
+                case 0b010: //s_mul
                     data_temp = a * b;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b011: //mulq
+                case 0b011: //s_mulq
                     break;
 
-                case 0b100: //xor
+                case 0b100: //s_xor
                     data_temp = a ^ b;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b101: //srl/sra
+                case 0b101: //s_srl/sra
                     switch (funct7) {
-                        case 0b0000000: //srl
+                        case 0b0000000: //s_srl
                             data_temp = a >> (b & 0x1F);
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
-                        case 0b0100000: //sra
+                        case 0b0100000: //s_sra
                             data_temp = (uint32_t)((int32_t)a >> (b & 0x1F));
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
                     }
                     break;
 
-                case 0b110: //or
+                case 0b110: //s_or
                     data_temp = a | b;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b111: //and
+                case 0b111: //s_and
                     data_temp = a & b;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
@@ -231,43 +231,43 @@ void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t 
 
         case IMMEDIATE_INSTRUCTION: //the added uint32_t typecasting is for explicitness.
             switch (funct3) {
-                case 0b000: //addi
+                case 0b000: //s_addi
                     data_temp = a + (uint32_t)imm;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b010: //muli
+                case 0b010: //s_muli
                     data_temp = a * (uint32_t)imm;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b100: //xori
+                case 0b100: //s_xori
                     data_temp = a ^ (uint32_t)imm;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b110: //ori
+                case 0b110: //s_ori
                     data_temp = a | (uint32_t)imm;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b111: //andi
+                case 0b111: //s_andi
                     data_temp = a & (uint32_t)imm;
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b001: //slli
+                case 0b001: //s_slli
                     data_temp = a << (imm & 0x1F);
                     scalar_reg_write(rd, data_temp, scalar_registers);
                     break;
 
-                case 0b101: //srli, srai
+                case 0b101: //s_srli, srai
                     switch (funct7) {
-                        case 0b0000000: //srli
+                        case 0b0000000: //s_srli
                             data_temp = a >> (imm & 0x1F);
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
-                        case 0b0100000: //srai
+                        case 0b0100000: //s_srai
                             data_temp = (uint32_t)((int32_t)a >> (imm & 0x1F));
                             scalar_reg_write(rd, data_temp, scalar_registers);
                             break;
@@ -275,49 +275,43 @@ void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t 
                     break;
             }
             break;
-        case LOAD_INSTRUCTION: //lw rd imm[11:0][rs1]
-
-            //fetch the value at rs1 + imm[11:0] in data meomory, then write it to rd
-            
+        case LOAD_INSTRUCTION: //s_lw rd imm[11:0][rs1]
             scalar_reg_write(rd, data_memory[rs1 + imm], scalar_registers);
             break;
 
-        case STORE_INSTRUCTION: //sw rs2 rs1(imm), where rs1 + imm is address in data mem
+        case STORE_INSTRUCTION: //s_sw rs2 rs1(imm), where rs1 + imm is address in data mem
             //sw
             data_temp = (uint32_t)imm + a;
             data_memory[data_temp] = b;
             break;
-        case JAL_INSTRUCTION:
+        case JAL_INSTRUCTION: //s_jal
 
             break;
-        case JALR_INSTRUCTION:
-            //JALR
+        case JALR_INSTRUCTION: //s_jalr
             break;
-        case LUI_INSTRUCTION:
-            //LUI
+        case LUI_INSTRUCTION: //s_lui
             break;
-        case AUIPC_INSTRUCTION:
-            //AUIPC
+        case AUIPC_INSTRUCTION: //s_auipc
             break;
         case Y0_INSTRUCTION:
             switch (funct3) {
-                case 0b000: //cmp_eq (signed) 
+                case 0b000: //s_cmp_eq (signed) 
                     data_temp = ((int32_t)a == (int32_t)b) ? 1 : 0;
                     scc = data_temp;
                 break;
-                case 0b001: //cmp_lt (signed) 
+                case 0b001: //s_cmp_lt (signed) 
                     data_temp = ((int32_t)a < (int32_t)b) ? 1 : 0;
                     scc = data_temp;
                 break;
-                case 0b010: //cmp_ge (signed) 
+                case 0b010: //s_cmp_ge (signed) 
                     data_temp = ((int32_t)a >= (int32_t)b) ? 1 : 0;
                     scc = data_temp;
                 break;
-                case 0b011: //cmp_ltu (unsigned) 
+                case 0b011: //s_cmp_ltu (unsigned) 
                     data_temp = (a < b) ? 1 : 0;
                     scc = data_temp;
                 break;
-                case 0b100: //cmp_geu (unsigned)
+                case 0b100: //s_cmp_geu (unsigned)
                     data_temp = (a >= b) ? 1 : 0;
                     scc = data_temp;
                 break;
@@ -325,49 +319,49 @@ void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t 
             break;
         case Y1_INSTRUCTION:
             switch (funct7) {
-                case 0b0000000 : //cbranch_sccz
+                case 0b0000000 : //s_cbranch_sccz
                     if (scc == 0) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }
                     break;
-                case 0b0000001 : //cbranch_sccnz
+                case 0b0000001 : //s_cbranch_sccnz
                     if (scc == 1) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }
                     break;
-                case 0b0000010 : //cbranch_vccz
+                case 0b0000010 : //s_cbranch_vccz
                     if (vcc == 0x00000000) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }
                     break;
-                case 0b0000011 : //cbranch_vccnz
+                case 0b0000011 : //s_cbranch_vccnz
                     if (vcc != 0x00000000) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }
                     break;
-                case 0b0000100 : //cbranch_execz
+                case 0b0000100 : //s_cbranch_execz
                     if (exec == 0x00000000) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }   
                     break;
-                case 0b0000101 : //cbranch_execnz
+                case 0b0000101 : //s_cbranch_execnz
                     if (exec != 0x00000000) {
                         data_temp = pc + (imm * 2);
                         pc += data_temp;
                     }
                     break;
-                case 0b0000110 : //barrier
+                case 0b0000110 : //s_barrier
 
                     break;
-                case 0b0000111 : //waitcnt
+                case 0b0000111 : //s_waitcnt
 
                     break;
-                case 0b0001000 : //waitcnt
+                case 0b0001000 : //s_endpgm
                  
                     break;
                 
@@ -376,20 +370,20 @@ void evaluate_instruction(uint32_t pc, uint32_t opcode, uint8_t funct3, uint8_t 
             break;
         case Y2_INSTRUCTION:
             switch (funct3) {
-                case 0b000 : //cmov
+                case 0b000 : //s_cmov
 
                     break;
-                case 0b010 : //cbranch_i_fork
+                case 0b010 : //s_cbranch_i_fork
                 
                     break;
             }
             break;
         case Y3_INSTRUCTION:
             switch (funct3) {
-                case 0b000 : //cbranch_join
+                case 0b000 : //s_cbranch_join
 
                     break;
-                case 0b010 : //abs
+                case 0b010 : //s_abs
                 
                     break;
             }
