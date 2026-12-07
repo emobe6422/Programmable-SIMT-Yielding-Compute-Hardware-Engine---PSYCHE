@@ -3,9 +3,7 @@ No AI used for RTL generation. Claude used a small bit (<15%) for the emulator a
 UVM, Assembler and Emulator are being made in parallel currently.
 
 Currently:
-- Going all-in on the cpp emulator since I'm getting to the point where I really need it. I need to compare my RTL's state to a veirfied model for testing across millions of cycles to catch any cheeky bugs
--R and I types work on the assembler. Got load word working as well
-- Once all basic opcodes are working for the scalar side, compare emulator and RTL using UVM. Once fully verified, then move onto vector side (the fun part!!)
+-emulator scalar component about done. Writing cpp code to verify it. Need to read more on the GPU book and take a look at tiny GPU. I'm starting to hit the real part of this project, so I have to carefully make my design decision. Claude actually isn't that good at helping me choose design choices, so it's up to me to figure out what comes next (yay!)
 
 Make some simple self checking TB's then move on to more stuff
 
