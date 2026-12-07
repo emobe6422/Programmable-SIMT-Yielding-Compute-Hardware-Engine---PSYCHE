@@ -4,6 +4,7 @@
  * - possible conflict with the naming for the reg and alu ports
  * - the way i type my rtl lowk looks hella bot but its more readable to me lol
  * - add to control the logic to make the SCC_write
+ * - instruction needs to be moved back to where it should be after simple verification complete
  */
 
 module scalar_loop #(
@@ -11,16 +12,18 @@ module scalar_loop #(
     parameter S_opcode  = 7'b0100011,
     parameter U_opcode  = 7'b0110111,
     parameter J_opcode  = 7'b1101111,
-    parameter y0_opcode = 7'b1100011,
+    parameter y0_opcode = 7'b1111111,
     parameter y1_opcode = 7'b1111110,
-    parameter y2_opcode = 7'b1111110
+    parameter y2_opcode = 7'b1111100,
+    parameter y3_opcode = 7'b1111000
     )
     (
-    input logic clk, rst_n
+    input logic        clk, rst_n,
+    input logic [31:0] instruction
     );
     
     /* ---- shared logic ---- */
-    logic [31:0] instruction;
+    //logic [31:0] instruction;
     logic [4:0]  rs1, rs2, rd;
     logic [2:0]  funct3;
     logic [6:0]  funct7;
@@ -55,7 +58,8 @@ module scalar_loop #(
     logic [31:0] S_immediate;
     logic [31:0] U_immediate;
     logic [31:0] J_immediate;
-    logic [31:0] y0_immediate;
+    logic [31:0] y1_immediate;
+    logic [31:0] y2_immediate;
     //instruction
     
     
@@ -90,7 +94,7 @@ module scalar_loop #(
          .rs1(rs1), 
          .rs2(rs2),
          .funct3(funct3),
-         .funct7(funct3)
+         .funct7(funct7)
      );
      
      control control(
@@ -116,7 +120,8 @@ module scalar_loop #(
         .S_immediate(S_immediate),
         .U_immediate(U_immediate),
         .J_immediate(J_immediate),
-        .y0_immediate(y0_immediate)
+        .y1_immediate(y1_immediate),
+        .y2_immediate(y2_immediate)
     );
     
         scalar_reg_file scalar_reg_file(
@@ -143,8 +148,9 @@ module scalar_loop #(
                        (opcode == S_opcode)  ?  S_immediate :
                        (opcode == U_opcode)  ?  U_immediate :
                        (opcode == J_opcode)  ?  J_immediate :
-                        y0_immediate;
-                        //ADD Y1 AND Y2 IMMEDIATES
+                       (opcode == y1_opcode) ?  y1_immediate:
+                        y2_immediate;
+                        //ADD Y2 AND Y3 IMMEDIATES
                        
     /*multiplexor to decide between immediate or data_out_2*/
     logic [31:0] data_2_mux;
@@ -154,7 +160,7 @@ module scalar_loop #(
         .funct3(funct3),
         .funct7(funct7),
         .alu_control(alu_control),
-        .scc(), // HERE!!!!!!!!!!!
+        .scc(SCC_data_out), // HERE!!!!!!!!!!!
         .exec(), //HERE!!!!!!!!!!!
         .data_in_1(data_out_1),
         .data_in_2(data_2_mux),
