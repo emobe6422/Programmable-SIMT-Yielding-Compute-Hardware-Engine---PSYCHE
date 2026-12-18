@@ -1,317 +1,262 @@
-#include <cstdint>
+#include "assembler_v2.h"
+
+//take in S_CBRANCH_VCCZ and spit out 0x yadda yadda yadda
+//separate into mnemonic and everything else
+
+/**
+ * SMEM ----------------
+ *
+ * LOAD_DWORD 0b00000
+ * DCACHE_INV 0b00001
+ *
+ * SOP2 ----------------
+ *
+ * ADD  0b0000000
+ * SUB  0b0000001
+ * MUL  0b0000010
+ * XOR  0b0000011
+ * LSHL 0b0000100
+ * LSHR 0b0000101
+ * ASHR 0b0000110
+ * AND  0b0000111
+ * OR   0b0001000
+ *
+ * SOPK ----------------
+ *
+ * ADDK 0b00000
+ * MULK 0b00001
+ * CBRANCH_I_FORK 0b00010
+ *
+ * SOP1 ----------------
+ *
+ * CMOV 0b0000000
+ * NOT 0b0000001
+ * getPC 0b0000010
+ * setPC 0b0000011
+ * swapPC 0b0000100
+ * CBRANCH_JOIN 0b0000101
+ * ABS 0b0000110
+ *
+ * SOPC ----------------
+ *
+ * CMP_{EQ, LT, GE, LTU, GEU}
+ * 0b0000000
+ * 0b0000001
+ * 0b0000010
+ * 0b00000011
+ * 0b0000100
+ *
+ * SOPP ----------------
+ *
+ * NOP -> 0b0000000
+ * ENDPGM -> 0b0000001
+ * BRANCH -> 0b0000010
+ * CBRANCH_{SCCZ/NZ, VCCZ/NZ, EXECZ/NZ} -> 0b0000011
+ * BARRIER -> 0b0000100
+ * WAITCNT -> 0b0000101
+ * SLEEP -> 0b0000110
+ * SETPRIO -> 0b000111
+ * ICACHE_INV -> 0b0001000
+ */
+
 #include <cstdio>
-#include <vector>
+#include <sstream>
 #include <iostream>
-#include <bitset>
-#include <string>
 #include <unordered_map>
+#include <stdexcept>
+#include <algorithm>
+#include <cctype>
+
 using namespace std;
 
-/*
-* Notes:
-* - R and B types first
-* - Loop labels down the line (label_1, etc.)
-* - need to eventually support Q16.16, 2s complement #s as well
-* - scalar registers denoted with x, vector registers denoted with v.
-*/
-//uint32_t instruction;
+/**
+ * Scalar operand codes (6 bits in SDST, 7 bits in SSRC0/SSRC1)
+ *   0 - 58   s0 - s58
+ *   59       vcc
+ *   60       exec
+ *   61       vccz   (source only, read-only status)
+ *   62       execz  (source only, read-only status)
+ *   63       scc    (source only)
+ *   64 - 127 reserved (inline constants / literal later)
+ */
+constexpr uint32_t NUM_SGPRS  = 59;
+constexpr uint32_t CODE_VCC   = 59;
+constexpr uint32_t CODE_EXEC  = 60;
+constexpr uint32_t CODE_VCCZ  = 61;
+constexpr uint32_t CODE_EXECZ = 62;
+constexpr uint32_t CODE_SCC   = 63;
 
-enum class Format { R, I, S, U, J, Y0, Y1, Y2 }; //apparently adding the class keyword is just good syntax
+/**
+ * SOP2 encoding (MSB -> LSB):
+ *   [31:27] 10000  [26:20] OP  [19:14] SDST  [13:7] SSRC1  [6:0] SSRC0
+ * Assembly order: s_op sdst, ssrc0, ssrc1
+ */
+constexpr uint32_t SOP2_PREFIX = 0b10000;
 
-struct InstructionTable {
-    Format fmt;
-    uint8_t opcode; //7 bits
-    uint8_t funct3; //3 bits
-    uint8_t funct7; //7 bits
+static const unordered_map<string, uint32_t> SOP2_OPS = {
+    {"s_add_u32",  0b0000000},
+    {"s_sub_u32",  0b0000001},
+    {"s_mul_i32",  0b0000010},
+    {"s_xor_b32",  0b0000011},
+    {"s_lshl_b32", 0b0000100},
+    {"s_lshr_b32", 0b0000101},
+    {"s_ashr_i32", 0b0000110},
+    {"s_and_b32",  0b0000111},
+    {"s_or_b32",   0b0001000},
 };
 
-struct DecodeInstruction {
-    uint32_t instruction;
-    //no IMM since thats done elsewhere
-    uint8_t opcode; //7 bits
-    uint8_t rd;     //5 bits
-    uint8_t funct3; //3 bits
-    uint8_t funct7; //7 bits
-    uint8_t rs1;    //5 bits
-    uint8_t rs2;    //5 bits
-    //immediate?
-};
+// Remove leading/trailing whitespace.
+static string trim(const string& s) {
+    size_t b = s.find_first_not_of(" \t\r\n");
+    if (b == string::npos) return "";
+    size_t e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
 
-struct ImmediateGenerator {
-    /* takes in instruction, outputs the corresponding immediate
-     * and also a flag for what instruction type it was.
-     */
-    uint32_t instruction;
-    int32_t r_type; //?? be careful about testing this one
-    int32_t i_type;
-    int32_t s_type;
-    int32_t u_type;
-    int32_t j_type;
-    int32_t y0_type;
-    int32_t y1_type;
-    int32_t y2_type;
-    //some sort of flag to indicate the type chosen
-};
+// Split on whitespace, dropping empty pieces.
+static vector<string> split_ws(const string& s) {
+    vector<string> out;
+    istringstream in(s);
+    string word;
+    while (in >> word) out.push_back(word);
+    return out;
+}
 
-//return type immediate_generator
-    ImmediateGenerator immediate (uint32_t instr) {
-        ImmediateGenerator imm{}; //initializes all values to zero with the {}
-        imm.instruction = instr;
-        imm.r_type = 0; //no immediates for r type
+// Step 1: strip ; and // comments, trim, lowercase.
+string clean_line(const string& raw) {
+    string s = raw;
+    size_t cut = min(s.find(';'), s.find("//"));
+    if (cut != string::npos) s = s.substr(0, cut);
+    s = trim(s);
+    transform(s.begin(), s.end(), s.begin(),
+              [](unsigned char ch) { return (char)tolower(ch); });
+    return s;
+}
 
-        //i type
-        //bits 31-20
-        imm.i_type = ((int32_t)instr) >> 20;
+// Expects a cleaned line: no comment, no label, already trimmed.
+Tokens tokenize(const string& line) {
+    Tokens t;
 
-        //s type
+    // Step 2: mnemonic is everything up to the first whitespace.
+    size_t sp = line.find_first_of(" \t");
+    t.mnemonic = line.substr(0, sp);
+    if (sp == string::npos) return t;               // no operands, e.g. s_endpgm
 
-        //u type
+    string rest = trim(line.substr(sp));
+    if (rest.empty()) return t;
 
-        //j type
-
-        //y0 type
-        imm.y0_type = (int32_t)(int16_t)((instr >> 7) & 0xFFFF); //yeah idek 
-
-        //y1 type
-
-        //y2 type
-
-        return imm;
+    // s_waitcnt uses space-separated terms with no commas: vmcnt(0) lgkmcnt(0)
+    if (t.mnemonic == "s_waitcnt") {
+        t.operands = split_ws(rest);
+        return t;
     }
-    DecodeInstruction decode (uint32_t instr) {
-        DecodeInstruction d{};
-        d.instruction = instr;
-        d.opcode = instr & 0x7F;
-        d.rd = (instr >> 7) & 0x1F;
-        d.funct3 = (instr >> 12) & 0x7;
-        d.funct7 = (instr >> 25) & 0x7F;
-        d.rs1 = (instr >> 15) & 0x1F;
-        d.rs2 = (instr >>  20) & 0x1F; 
-        return d;
+
+    // Step 3: split operands on commas.
+    vector<string> pieces;
+    size_t start = 0;
+    while (true) {
+        size_t comma = rest.find(',', start);
+        pieces.push_back(trim(rest.substr(start, comma - start)));
+        if (comma == string::npos) break;
+        start = comma + 1;
     }
-int main() {
-    unordered_map<string, InstructionTable> INSTR_TABLE = {
-        /* R TYPE INSTRUCTIONS */
-        {"add", {Format::R, 0b0110011, 0b000, 0b0000000}},
-        {"sub", {Format::R, 0b0110011, 0b000, 0b0100000}},
-        //mult
-        //mulq?
-        {"xor", {Format::R, 0b0110011, 0b100, 0b0000000}},
-        {"or",  {Format::R, 0b0110011, 0b110, 0b0000000}},
-        {"and", {Format::R, 0b0110011, 0b111, 0b0000000}},
-        {"sll", {Format::R, 0b0110011, 0b001, 0b0000000}},
-        {"srl", {Format::R, 0b0110011, 0b101, 0b0000000}},
-        {"sra", {Format::R, 0b0110011, 0b101, 0b0100000}},
-        /* I TYPE INSTRUCTIONS */
-        {"addi", {Format::I, 0b0010011, 0b000, 0}},
-        //multi
-        {"xori", {Format::I, 0b0010011, 0b100, 0}},
-        {"ori",  {Format::I, 0b0010011, 0b110, 0}},
-        {"andi", {Format::I, 0b0010011, 0b111, 0}},
-        {"slli", {Format::I, 0b0010011, 0b001, 0b0000000}},
-        {"srli", {Format::I, 0b0010011, 0b101, 0b0000000}},
-        {"srai", {Format::I, 0b0010011, 0b101, 0b0100000}},
-        {"lw",   {Format::I, 0b0000011, 0b010, 0}},
-        {"jalr", {Format::I, 0b1100111, 0b000, 0}},
-        /* S TYPE INSTRUCTIONS */
-        //sw
-        //cmp_eq
-        //cmp_lt
-        //cmp_ge
-        //cmp_ltu
-        //cmp_geu
-        /* U TYPE INSTRUCTIONS */
-        //lui
-        //auipc
-        /* J TYPE INSTRUCTIONS */
-        //jal
-        /* y0 TYPE INSTRUCTIONS */
-        //branch 
-        //cbranch_sccz
-        //cbranch_sccnz
-        //cbranch_vccz
-        //cbranch_vccnz
-        //cbranch_execz
-        //cbranch_execnz
-        //barrier
-        //wait_cnt
-        //endpgm
-        /* y1 TYPE INSTRUCTIONS */
-        //cbranch_i_fork
-        //cmov
-        /* y2 TYPE INSTRUCTIONS */
-        //cbranch_join
-        //abs
 
+    // The last piece may carry trailing modifiers: "0 offen offset:16"
+    vector<string> last = split_ws(pieces.back());
+    pieces.pop_back();
+    if (!last.empty()) {
+        pieces.push_back(last[0]);
+        t.modifiers.assign(last.begin() + 1, last.end());
+    }
 
+    t.operands = pieces;
+    return t;
+}
 
+// Parses "sN" (N = 0..58). Returns false if s is not an SGPR name.
+static bool parse_sgpr(const string& s, uint32_t& index) {
+    if (s.size() < 2 || s[0] != 's') return false;
+    for (size_t i = 1; i < s.size(); i++)
+        if (!isdigit((unsigned char)s[i])) return false;
+    unsigned long n = stoul(s.substr(1));
+    if (n >= NUM_SGPRS) throw runtime_error("SGPR out of range: " + s);
+    index = (uint32_t)n;
+    return true;
+}
 
-    };
-    //add x1 x2 x3
-    //x0 and x31 should be exceptions since vcc and 0
-    //just reproduce the binary representation of the instruction
-    //input is a string
-    string english_instruction = "addi x1, x2, -12";
-    string mnemonic = "";
-    vector<string> operand_list;
-    string current_operand = "";
-    bool in_operands = false;
-    for (char c : english_instruction) {
-        if (!in_operands) {
-            if (isspace(c)) {
-                if (!mnemonic.empty()) in_operands = true;   // first space after the mnemonic
-            } else {
-                mnemonic += c;
-            }
-        } else {
-            if (c == ',') {
-                operand_list.push_back(current_operand);     // finish this operand
-                current_operand = "";
-            } else if (!isspace(c)) {
-                current_operand += c;                         // skip spaces inside operand list
-            }
+static uint32_t encode_src(const string& s) {
+    uint32_t idx;
+    if (parse_sgpr(s, idx)) return idx;
+    if (s == "vcc")   return CODE_VCC;
+    if (s == "exec")  return CODE_EXEC;
+    if (s == "vccz")  return CODE_VCCZ;
+    if (s == "execz") return CODE_EXECZ;
+    if (s == "scc")   return CODE_SCC;
+    throw runtime_error("bad source operand: " + s);
+}
+
+static uint32_t encode_dst(const string& s) {
+    uint32_t idx;
+    if (parse_sgpr(s, idx)) return idx;
+    if (s == "vcc")  return CODE_VCC;
+    if (s == "exec") return CODE_EXEC;
+    if (s == "vccz" || s == "execz" || s == "scc")
+        throw runtime_error(s + " is read-only and cannot be a destination");
+    throw runtime_error("bad destination operand: " + s);
+}
+
+vector<uint32_t> assemble_sop2(const Tokens& t) {
+    if (t.operands.size() != 3)
+        throw runtime_error(t.mnemonic + " expects 3 operands: sdst, ssrc0, ssrc1");
+    if (!t.modifiers.empty())
+        throw runtime_error(t.mnemonic + " takes no modifiers");
+
+    uint32_t op    = SOP2_OPS.at(t.mnemonic);
+    uint32_t sdst  = encode_dst(t.operands[0]);
+    uint32_t ssrc0 = encode_src(t.operands[1]);
+    uint32_t ssrc1 = encode_src(t.operands[2]);
+
+    uint32_t word = (SOP2_PREFIX << 27)
+                  | (op          << 20)
+                  | (sdst        << 14)
+                  | (ssrc1       << 7)
+                  |  ssrc0;
+    return {word};
+}
+
+Assembled assemble_line(const string& raw) {
+    string line = clean_line(raw);
+    if (line.empty()) return {};
+    Tokens t = tokenize(line);
+    if (SOP2_OPS.count(t.mnemonic)) return {"SOP2", assemble_sop2(t)};
+    // Add other formats here, e.g.
+    // if (SOP1_OPS.count(t.mnemonic)) return {"SOP1", assemble_sop1(t)};
+    throw runtime_error("unknown mnemonic: " + t.mnemonic);
+}
+
+// Usage: ./assembler_v2 s_add_u32 s3, s1, s2   -> prints the type and hex word(s)
+//        ./assembler_v2                         -> prompts for one instruction
+int main(int argc, char** argv) {
+    string line;
+    if (argc > 1) {
+        // Rejoin the arguments, since the shell splits the instruction on spaces.
+        for (int i = 1; i < argc; i++) {
+            if (i > 1) line += ' ';
+            line += argv[i];
         }
+    } else {
+        printf("instruction: ");
+        if (!getline(cin, line)) return 1;
     }
-    if (!current_operand.empty()) operand_list.push_back(current_operand);  // last operand
 
-    // 1. Look up the mnemonic
-    auto it = INSTR_TABLE.find(mnemonic);
-    if (it == INSTR_TABLE.end()) {
-        cout << "error: unknown instruction '" << mnemonic << "'\n";
+    try {
+        Assembled a = assemble_line(line);
+        if (a.words.empty()) { fprintf(stderr, "no instruction given\n"); return 1; }
+        printf("type: %s\n", a.format.c_str());
+        for (uint32_t w : a.words) printf("hex:  0x%08X\n", w);
+    } catch (const exception& e) {
+        fprintf(stderr, "error: %s\n", e.what());
         return 1;
     }
-    const InstructionTable& info = it->second;
-
-    //remove any x's (if there are any)
-    for (string& s : operand_list) {
-        if (!s.empty() && s[0] == 'x') {
-            s.erase(0, 1);
-        }
-    }
-
-    // Convert a stripped operand ("17") to a register number, -1 if invalid
-    auto parse_reg = [](const string& op) -> int {
-        if (op.empty()) return -1;
-        int num = stoi(op);
-        return (num >= 0 && num <= 31) ? num : -1;
-    };
-
-    // Parse a decimal, negative, or hex immediate and range-check it
-    auto parse_imm = [](const string& op, int lo, int hi, int& out) -> bool {
-        if (op.empty()) return false;
-        int num = stoi(op, nullptr, 0);
-        if (num < lo || num > hi) return false;
-        out = num;
-        return true;
-    };
-
-    uint32_t binary_instruction = 0;
-
-    if (info.fmt == Format::R) {
-        // 2. Operand count
-        if (operand_list.size() != 3) {
-            cout << "error: R-type needs 3 operands\n";
-            return 1;
-        }
-        // 3. Registers
-        int rd  = parse_reg(operand_list[0]);
-        int rs1 = parse_reg(operand_list[1]);
-        int rs2 = parse_reg(operand_list[2]);
-        if (rd < 0 || rs1 < 0 || rs2 < 0) {
-            cout << "error: bad register\n";
-            return 1;
-        }
-        // 4. Pack
-        binary_instruction = ((uint32_t)info.funct7 << 25)
-                           | ((uint32_t)rs2          << 20)
-                           | ((uint32_t)rs1          << 15)
-                           | ((uint32_t)info.funct3  << 12)
-                           | ((uint32_t)rd           << 7)
-                           |  (uint32_t)info.opcode;
-    }
-    else if (info.fmt == Format::I) {
-        int rd = -1, rs1 = -1, imm = 0;
-
-        if (mnemonic == "lw" || mnemonic == "jalr") {
-            // "lw x5, 8(x1)" → operands ["5", "8(x1)"]
-            if (operand_list.size() != 2) {
-                cout << "error: expected rd, offset(rs1)\n";
-                return 1;
-            }
-            rd = parse_reg(operand_list[0]);
-            string mem = operand_list[1];
-            size_t open = mem.find('(');
-            size_t close = mem.find(')');
-            if (open == string::npos || close == string::npos || close < open) {
-                cout << "error: expected offset(reg)\n";
-                return 1;
-            }
-            string offset = mem.substr(0, open);
-            string reg    = mem.substr(open + 1, close - open - 1);
-            if (!reg.empty() && reg[0] == 'x') reg.erase(0, 1);
-            rs1 = parse_reg(reg);
-            if (!parse_imm(offset.empty() ? "0" : offset, -2048, 2047, imm)) {
-                cout << "error: offset must be -2048 to 2047\n";
-                return 1;
-            }
-        } else {
-            // "addi x1, x2, -12" → operands ["1", "2", "-12"]
-            if (operand_list.size() != 3) {
-                cout << "error: I-type needs 3 operands\n";
-                return 1;
-            }
-            rd  = parse_reg(operand_list[0]);
-            rs1 = parse_reg(operand_list[1]);
-
-            bool is_shift = (mnemonic == "slli" || mnemonic == "srli" || mnemonic == "srai");
-            if (is_shift) {
-                if (!parse_imm(operand_list[2], 0, 31, imm)) {
-                    cout << "error: shift amount must be 0-31\n";
-                    return 1;
-                }
-                imm |= (info.funct7 << 5);   // srai: puts 0100000 in imm[11:5]
-            } else {
-                if (!parse_imm(operand_list[2], -2048, 2047, imm)) {
-                    cout << "error: immediate must be -2048 to 2047\n";
-                    return 1;
-                }
-            }
-        }
-        if (rd < 0 || rs1 < 0) {
-            cout << "error: bad register\n";
-            return 1;
-        }
-        binary_instruction = (((uint32_t)imm & 0xFFF) << 20)
-                           | ((uint32_t)rs1          << 15)
-                           | ((uint32_t)info.funct3  << 12)
-                           | ((uint32_t)rd           << 7)
-                           |  (uint32_t)info.opcode;
-    }
-    else {
-        cout << "error: format not supported yet\n";
-        return 1;
-    }
-
-    // ---- Output ----
-    DecodeInstruction de = decode(binary_instruction);
-    ImmediateGenerator imm = immediate(binary_instruction);
-
-    cout << "input:  " << english_instruction << "\n";
-    cout << "binary: " << bitset<32>(binary_instruction) << "\n";
-    printf("hex:    0x%08X\n\n", binary_instruction);
-
-    //funct3, funct7, rs1, rs2, rd, opcode
-    if (info.fmt == Format::R) {
-        cout << "funct7: " << bitset<7>(de.funct7) << "\n";
-        cout << "rs2:    " << bitset<5>(de.rs2)    << "  (x" << +de.rs2 << ")\n";
-    } else if (info.fmt == Format::I) {
-        cout << "imm:    " << bitset<12>((binary_instruction >> 20) & 0xFFF)
-             << "  (" << imm.i_type << ")\n";
-    }
-    cout << "rs1:    " << bitset<5>(de.rs1)    << "  (x" << +de.rs1 << ")\n";
-    cout << "funct3: " << bitset<3>(de.funct3) << "\n";
-    cout << "rd:     " << bitset<5>(de.rd)     << "  (x" << +de.rd  << ")\n";
-    cout << "opcode: " << bitset<7>(de.opcode) << "\n";
-
     return 0;
 }
